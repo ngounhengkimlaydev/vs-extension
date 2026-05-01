@@ -2,23 +2,20 @@
   "name": "lay-scaffold",
   "displayName": "Lay Scaffold",
   "description": "Generate Admin, Core, Auto, and Mobile API scaffold files from a sidebar UI.",
-  "version": "0.0.2",
+  "version": "0.0.3",
   "publisher": "lay",
+
   "icon": "media/lay-scaffold.svg",
   "galleryBanner": {
     "color": "#111113",
     "theme": "dark"
   },
-  "keywords": [
-    "scaffold",
-    "nestjs",
-    "nuxt",
-    "generator"
-  ],
+  "keywords": ["scaffold", "nestjs", "nuxt", "generator"],
   "repository": {
     "type": "git",
     "url": "https://github.com/your-repo"
   },
+
   "engines": {
     "vscode": "^1.84.0"
   },
@@ -30,6 +27,7 @@
     "onCommand:lay.createModule"
   ],
   "main": "./dist/extension.js",
+
   "contributes": {
     "commands": [
       {
@@ -56,6 +54,7 @@
       ]
     }
   },
+
   "scripts": {
     "vscode:prepublish": "npm run compile",
     "compile": "tsc -p ./",
@@ -63,6 +62,7 @@
     "watch": "tsc -watch -p ./",
     "package": "vsce package"
   },
+
   "devDependencies": {
     "@types/mocha": "^10.0.10",
     "@types/node": "^20.11.30",
