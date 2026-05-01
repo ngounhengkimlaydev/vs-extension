@@ -79,6 +79,30 @@ Generated files are created under:
 ```txt
 src/api/mobile/module-name/
 ```
+# Lay Scaffold - Postman API Document Feature
+
+Copy these files into your extension project:
+
+- `src/extension.ts`
+- `src/generator/api-doc.ts`
+
+This update adds a checkbox to:
+- Core Script
+- Auto Script
+- Mobile API Script
+
+When checked, it creates:
+
+- Core / Auto: `src/modules/<module-name>/POSTMAN_API_DOCUMENT.md`
+- Mobile API: `src/api/mobile/<module-name>/POSTMAN_API_DOCUMENT.md`
+
+The document includes:
+- Postman variables
+- GET list/detail examples
+- POST body example
+- PUT body example
+- DELETE example
+- Mobile API respects the selected methods.
 
 ## Usage
 

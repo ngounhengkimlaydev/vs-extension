@@ -2,28 +2,44 @@ import * as vscode from "vscode";
 import { createModuleScaffold } from "./generator/admin";
 import { generateCoreModule, syncPrismaFields } from "./generator/core";
 import { generateMobileApi } from "./generator/mobile-api";
+import { createHumanApiDocumentation, createPostmanCollectionFiles } from "./generator/api-doc";
 
 class LayScaffoldViewProvider implements vscode.WebviewViewProvider {
   public static readonly viewType = "layScaffold.sidebarView";
 
-  constructor(private readonly extensionUri: vscode.Uri) {}
+  constructor(private readonly context: vscode.ExtensionContext) {}
 
   resolveWebviewView(webviewView: vscode.WebviewView) {
     webviewView.webview.options = {
       enableScripts: true,
-      localResourceRoots: [this.extensionUri],
+      localResourceRoots: [this.context.extensionUri],
     };
 
-    webviewView.webview.html = getHtml(true);
+    webviewView.webview.html = getRedirectHtml();
 
-    webviewView.webview.onDidReceiveMessage((message) =>
-      handleWebviewMessage(webviewView.webview, message),
-    );
+    const openPanel = () => {
+      openLayScaffoldPanel(this.context);
+      vscode.commands.executeCommand("workbench.action.closeSidebar");
+    };
+
+    webviewView.webview.onDidReceiveMessage((message) => {
+      if (message.command === "openLayScaffold") {
+        openPanel();
+      }
+    });
+
+    webviewView.onDidChangeVisibility(() => {
+      if (webviewView.visible) {
+        openPanel();
+      }
+    });
+
+    openPanel();
   }
 }
 
 export function activate(context: vscode.ExtensionContext) {
-  const provider = new LayScaffoldViewProvider(context.extensionUri);
+  const provider = new LayScaffoldViewProvider(context);
 
   context.subscriptions.push(
     vscode.window.registerWebviewViewProvider(
@@ -35,19 +51,40 @@ export function activate(context: vscode.ExtensionContext) {
 
   context.subscriptions.push(
     vscode.commands.registerCommand("lay.createModule", () => {
-      const panel = vscode.window.createWebviewPanel(
-        "createModule",
-        "Lay Scaffold",
-        vscode.ViewColumn.One,
-        { enableScripts: true },
-      );
-
-      panel.webview.html = getHtml(false);
-      panel.webview.onDidReceiveMessage((message) =>
-        handleWebviewMessage(panel.webview, message),
-      );
+      openLayScaffoldPanel(context);
     }),
   );
+}
+
+let layScaffoldPanel: vscode.WebviewPanel | undefined;
+
+function openLayScaffoldPanel(context: vscode.ExtensionContext) {
+  if (layScaffoldPanel) {
+    layScaffoldPanel.reveal(vscode.ViewColumn.One);
+    return;
+  }
+
+  const panel = vscode.window.createWebviewPanel(
+    "layScaffold",
+    "Lay Scaffold",
+    vscode.ViewColumn.One,
+    {
+      enableScripts: true,
+      retainContextWhenHidden: true,
+      localResourceRoots: [context.extensionUri],
+    },
+  );
+
+  layScaffoldPanel = panel;
+
+  panel.webview.html = getHtml(false);
+  panel.webview.onDidReceiveMessage((message) =>
+    handleWebviewMessage(panel.webview, message),
+  );
+
+  panel.onDidDispose(() => {
+    layScaffoldPanel = undefined;
+  });
 }
 
 async function handleWebviewMessage(webview: vscode.Webview, message: any) {
@@ -123,6 +160,31 @@ async function handleWebviewMessage(webview: vscode.Webview, message: any) {
     const rootDir = data.rootDir || vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
     if (!rootDir) return vscode.window.showErrorMessage("Please select Core project root directory.");
     const result = await generateCoreModule(rootDir, { moduleName: data.moduleName, tableName: data.tableName });
+
+    if (data.generatePostmanDoc || data.generateHumanDoc) {
+      const outputDir = `${rootDir}/src/modules/${data.moduleName}`;
+
+      if (data.generatePostmanDoc) {
+        createPostmanCollectionFiles(rootDir, {
+          moduleName: data.moduleName,
+          tableName: data.tableName,
+          outputDir,
+          methods: ["GET", "POST", "PUT", "DELETE"],
+          routePrefix: data.moduleName,
+        });
+      }
+
+      if (data.generateHumanDoc) {
+        createHumanApiDocumentation(rootDir, {
+          moduleName: data.moduleName,
+          tableName: data.tableName,
+          outputDir,
+          methods: ["GET", "POST", "PUT", "DELETE"],
+          routePrefix: data.moduleName,
+        });
+      }
+    }
+
     vscode.window.showInformationMessage(`Core module created: ${result.moduleName} from ${result.table}`);
     return;
   }
@@ -131,6 +193,31 @@ async function handleWebviewMessage(webview: vscode.Webview, message: any) {
     const rootDir = data.rootDir || vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
     if (!rootDir) return vscode.window.showErrorMessage("Please select Core project root directory.");
     const result = await generateMobileApi(rootDir, { moduleName: data.moduleName, tableName: data.tableName, methods: data.methods });
+
+    if (data.generatePostmanDoc || data.generateHumanDoc) {
+      const outputDir = `${rootDir}/src/api/mobile/${data.moduleName}`;
+
+      if (data.generatePostmanDoc) {
+        createPostmanCollectionFiles(rootDir, {
+          moduleName: data.moduleName,
+          tableName: data.tableName,
+          outputDir,
+          methods: data.methods,
+          routePrefix: `api/mobile/${data.moduleName}`,
+        });
+      }
+
+      if (data.generateHumanDoc) {
+        createHumanApiDocumentation(rootDir, {
+          moduleName: data.moduleName,
+          tableName: data.tableName,
+          outputDir,
+          methods: data.methods,
+          routePrefix: `api/mobile/${data.moduleName}`,
+        });
+      }
+    }
+
     vscode.window.showInformationMessage(`Mobile API created: ${result.moduleName} [${result.methods.join(", ")}] from ${result.table}`);
     return;
   }
@@ -142,6 +229,31 @@ async function handleWebviewMessage(webview: vscode.Webview, message: any) {
     if (!data.fields?.length) return vscode.window.showErrorMessage("Please sync fields first.");
     await generateCoreModule(data.sourceRoot, { moduleName: data.moduleName, tableName: data.tableName });
     await createModuleScaffold(data.destinationRoot, { ...data, scriptType: "admin" });
+
+    if (data.generatePostmanDoc || data.generateHumanDoc) {
+      const outputDir = `${data.sourceRoot}/src/modules/${data.moduleName}`;
+
+      if (data.generatePostmanDoc) {
+        createPostmanCollectionFiles(data.sourceRoot, {
+          moduleName: data.moduleName,
+          tableName: data.tableName,
+          outputDir,
+          methods: ["GET", "POST", "PUT", "DELETE"],
+          routePrefix: data.moduleName,
+        });
+      }
+
+      if (data.generateHumanDoc) {
+        createHumanApiDocumentation(data.sourceRoot, {
+          moduleName: data.moduleName,
+          tableName: data.tableName,
+          outputDir,
+          methods: ["GET", "POST", "PUT", "DELETE"],
+          routePrefix: data.moduleName,
+        });
+      }
+    }
+
     vscode.window.showInformationMessage(`Auto admin module created: ${data.moduleName}`);
   }
 }
@@ -365,9 +477,63 @@ function getHtml(isSidebar = false) {
     color: white;
   }
 
+
+  .doc-options {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+  }
+
+  body.sidebar .doc-options { grid-template-columns: 1fr; }
+
+  .doc-card {
+    position: relative;
+    display: flex;
+    gap: 12px;
+    align-items: flex-start;
+    padding: 15px;
+    border-radius: 16px;
+    border: 1px solid #34343b;
+    background: linear-gradient(180deg, #25252c, #1d1d22);
+    cursor: pointer;
+    transition: .18s ease;
+  }
+
+  .doc-card:hover {
+    border-color: #6366f1;
+    transform: translateY(-1px);
+  }
+
+  .doc-card input {
+    width: 18px;
+    height: 18px;
+    margin-top: 2px;
+    accent-color: #8b5cf6;
+  }
+
+  .doc-card strong {
+    display: block;
+    color: #f4f4f5;
+    font-size: 13px;
+    margin-bottom: 4px;
+  }
+
+  .doc-card span {
+    display: block;
+    color: #8b8b96;
+    font-size: 12px;
+    line-height: 1.4;
+  }
+
+  .doc-card:has(input:checked) {
+    border-color: #8b5cf6;
+    background: linear-gradient(135deg, rgba(99, 102, 241, .20), rgba(139, 92, 246, .14)), #202027;
+    box-shadow: 0 0 0 3px rgba(139, 92, 246, .12);
+  }
+
   @media (max-width: 720px) {
     body { padding: 18px; }
-    .grid, .path-row, .method-grid { grid-template-columns: 1fr; }
+    .grid, .path-row, .method-grid, .doc-options { grid-template-columns: 1fr; }
   }
 </style>
 </head>
@@ -428,6 +594,20 @@ function getHtml(isSidebar = false) {
           <label>Database Table / Prisma Model Name</label>
           <input id="coreTableName" placeholder="Evaluation or evaluations" />
         </div>
+
+        <div class="form-group">
+          <label>API Documentation</label>
+          <div class="doc-options">
+            <label class="doc-card">
+              <input id="corePostmanDoc" type="checkbox" checked />
+              <div><strong>Postman JSON</strong><span>Importable collection + environment for testing.</span></div>
+            </label>
+            <label class="doc-card">
+              <input id="coreHumanDoc" type="checkbox" checked />
+              <div><strong>Human API Doc</strong><span>Markdown guide with required fields, params, examples.</span></div>
+            </label>
+          </div>
+        </div>
       </div>
 
       <div id="mobileApiSection" class="hidden">
@@ -444,6 +624,20 @@ function getHtml(isSidebar = false) {
         <div class="form-group">
           <label>Database Table / Prisma Model Name</label>
           <input id="mobileApiTableName" placeholder="Evaluation or evaluations" />
+        </div>
+
+        <div class="form-group">
+          <label>API Documentation</label>
+          <div class="doc-options">
+            <label class="doc-card">
+              <input id="mobilePostmanDoc" type="checkbox" checked />
+              <div><strong>Postman JSON</strong><span>Importable collection + environment for testing.</span></div>
+            </label>
+            <label class="doc-card">
+              <input id="mobileHumanDoc" type="checkbox" checked />
+              <div><strong>Human API Doc</strong><span>Markdown guide with required fields, params, examples.</span></div>
+            </label>
+          </div>
         </div>
 
         <div class="form-group">
@@ -522,6 +716,20 @@ function getHtml(isSidebar = false) {
             <option value="form">Form Only</option>
             <option value="modal">Modal Only</option>
           </select>
+        </div>
+
+        <div class="form-group">
+          <label>API Documentation</label>
+          <div class="doc-options">
+            <label class="doc-card">
+              <input id="autoPostmanDoc" type="checkbox" checked />
+              <div><strong>Postman JSON</strong><span>Importable collection + environment for testing.</span></div>
+            </label>
+            <label class="doc-card">
+              <input id="autoHumanDoc" type="checkbox" checked />
+              <div><strong>Human API Doc</strong><span>Markdown guide with required fields, params, examples.</span></div>
+            </label>
+          </div>
         </div>
 
         <div class="toolbar">
@@ -802,6 +1010,8 @@ function getHtml(isSidebar = false) {
           rootDir: document.getElementById("rootDir").value,
           moduleName: document.getElementById("coreModuleName").value,
           tableName: document.getElementById("coreTableName").value,
+          generatePostmanDoc: document.getElementById("corePostmanDoc").checked,
+          generateHumanDoc: document.getElementById("coreHumanDoc").checked,
           mode: "",
           fields: []
         }
@@ -819,6 +1029,8 @@ function getHtml(isSidebar = false) {
           moduleName: document.getElementById("mobileApiModuleName").value,
           tableName: document.getElementById("mobileApiTableName").value,
           methods: getMobileMethods(),
+          generatePostmanDoc: document.getElementById("mobilePostmanDoc").checked,
+          generateHumanDoc: document.getElementById("mobileHumanDoc").checked,
           mode: "",
           fields: []
         }
@@ -837,6 +1049,8 @@ function getHtml(isSidebar = false) {
           moduleName: document.getElementById("autoModuleName").value,
           tableName: document.getElementById("autoTableName").value,
           mode: document.getElementById("autoMode").value,
+          generatePostmanDoc: document.getElementById("autoPostmanDoc").checked,
+          generateHumanDoc: document.getElementById("autoHumanDoc").checked,
           fields: getAutoFields()
         }
       });
@@ -845,6 +1059,20 @@ function getHtml(isSidebar = false) {
 
   addField();
   toggleScriptType();
+</script>
+</body>
+</html>
+`;
+}
+
+function getRedirectHtml() {
+  return `
+<!DOCTYPE html>
+<html>
+<body>
+<script>
+  const vscode = acquireVsCodeApi();
+  vscode.postMessage({ command: "openLayScaffold" });
 </script>
 </body>
 </html>
