@@ -13,7 +13,7 @@
   "keywords": ["scaffold", "nestjs", "nuxt", "generator"],
   "repository": {
     "type": "git",
-    "url": "https://github.com/your-repo"
+    "url": "https://github.com/ngounhengkimlaydev/vs-extension.git"
   },
 
   "engines": {
